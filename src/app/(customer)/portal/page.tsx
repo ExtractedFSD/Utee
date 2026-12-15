@@ -9,6 +9,8 @@ import { kitStage } from "@/lib/kit-stage";
 import { copy } from "@/lib/tracker/copy";
 import { loadAll, trackerConsents, trackerProfile } from "@/lib/tracker/data";
 import { isoToday, summarise } from "@/lib/tracker/stats";
+import { loadKitsOnOrder } from "@/lib/kits-on-order";
+import { KitOnOrderRow } from "./KitOnOrderRow";
 
 /*
  * The portal front door. One state-aware passport card at the top (the same
@@ -24,7 +26,7 @@ export default async function PortalHome({
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
-  const [{ data: kits }, { data: orders }, { data: subscriptions }, passport] = await Promise.all([
+  const [{ data: kits }, { data: orders }, { data: subscriptions }, passport, kitsOnOrder] = await Promise.all([
     supabase
       .from("kits")
       .select("id, code, status, created_at")
@@ -40,12 +42,16 @@ export default async function PortalHome({
       .select("id, product_title, status, next_charge_scheduled_at")
       .eq("status", "active"),
     user ? passportState(supabase, user.id) : Promise.resolve<PassportState>({ kind: "new" }),
+    loadKitsOnOrder(supabase),
   ]);
 
   const storeUrl = process.env.NEXT_PUBLIC_SHOPIFY_STORE_URL ?? "#";
-  // The urologist appointment is for people who have a Utee test on their account.
-  const hasTest = (kits ?? []).length > 0;
+  // The urologist appointment is for people who have a Utee test on their account, paid for counts.
+  const hasTest = (kits ?? []).length > 0 || kitsOnOrder.length > 0;
   const shownKits = (kits ?? []).slice(0, 2);
+  // Kits paid for but not yet given a code sit under the real ones, within the same two-row limit.
+  const shownOnOrder = kitsOnOrder.slice(0, Math.max(0, 2 - shownKits.length));
+  const totalKits = (kits?.length ?? 0) + kitsOnOrder.length;
 
   return (
     <div className="space-y-5">
@@ -83,9 +89,9 @@ export default async function PortalHome({
       <Card data-testid="home-kits">
         <div className="flex items-baseline justify-between gap-4 mb-3">
           <h2 className="font-display text-2xl font-light text-midnight">Your test kits</h2>
-          {(kits?.length ?? 0) > 0 && <Link href="/portal/tests" className="shrink-0 text-sm font-semibold text-maroon">All kits ({kits!.length})</Link>}
+          {totalKits > 0 && <Link href="/portal/tests" className="shrink-0 text-sm font-semibold text-maroon">All kits ({totalKits})</Link>}
         </div>
-        {shownKits.length ? (
+        {shownKits.length || shownOnOrder.length ? (
           <ul className="divide-y divide-[rgba(29,0,58,.08)]">
             {shownKits.map((kit) => {
               const stage = kitStage(kit.status as KitStatus);
@@ -101,6 +107,9 @@ export default async function PortalHome({
                 </li>
               );
             })}
+            {shownOnOrder.map((k, i) => (
+              <KitOnOrderRow key={`${k.orderId}-${i}`} kit={k} />
+            ))}
           </ul>
         ) : (
           <div className="text-center py-6">

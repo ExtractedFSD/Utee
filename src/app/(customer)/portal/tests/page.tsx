@@ -4,6 +4,8 @@ import { Breadcrumb, Card, CardTitle, EmptyState, LinkButton, PageHeader } from 
 import { formatKitCode } from "@/lib/kit-code";
 import { kitStage } from "@/lib/kit-stage";
 import { formatDate, type KitStatus } from "@/lib/status";
+import { loadKitsOnOrder } from "@/lib/kits-on-order";
+import { KitOnOrderRow } from "../KitOnOrderRow";
 
 /*
  * Every test kit on the account: the ones in progress first, then closed
@@ -12,10 +14,13 @@ import { formatDate, type KitStatus } from "@/lib/status";
  */
 export default async function TestsPage() {
   const supabase = await createClient();
-  const { data: kits } = await supabase
-    .from("kits")
-    .select("id, code, status, created_at, report_ready_at")
-    .order("created_at", { ascending: false });
+  const [{ data: kits }, onOrder] = await Promise.all([
+    supabase
+      .from("kits")
+      .select("id, code, status, created_at, report_ready_at")
+      .order("created_at", { ascending: false }),
+    loadKitsOnOrder(supabase),
+  ]);
   const all = kits ?? [];
   const past = all.filter((k) => k.status === "closed" || k.status === "voided");
   const current = all.filter((k) => !past.includes(k));
@@ -25,8 +30,17 @@ export default async function TestsPage() {
     <div className="max-w-2xl mx-auto space-y-6">
       <PageHeader breadcrumb={<Breadcrumb href="/portal" label="Portal" />} title="Your test kits" />
       <Card data-testid="all-kits">
-        {current.length ? (
-          <KitList kits={current} />
+        {current.length || onOrder.length ? (
+          <>
+            <KitList kits={current} />
+            {onOrder.length > 0 && (
+              <ul className={`divide-y divide-[rgba(29,0,58,.08)] ${current.length ? "border-t border-[rgba(29,0,58,.08)]" : ""}`} data-testid="kits-on-order">
+                {onOrder.map((k, i) => (
+                  <KitOnOrderRow key={`${k.orderId}-${i}`} kit={k} />
+                ))}
+              </ul>
+            )}
+          </>
         ) : (
           <div className="text-center py-6">
             <EmptyState title="No tests in progress" body="When you order a Utee test it will appear here once it is on its way." />
