@@ -24,13 +24,30 @@ export type TrackingEvent = {
 };
 
 /**
+ * True when the shipment already holds this exact scan. Carriers and
+ * aggregators retry and can deliver the same event twice or out of order
+ * (TrackShip retries after a non-200; At Last says outright that it does
+ * not guarantee single or ordered delivery), so a repeat must not write a
+ * second timeline entry or send a second email.
+ */
+export function isDuplicateEvent(existing: unknown[], event: TrackingEvent): boolean {
+  return existing.some((e) => {
+    const x = e as Partial<TrackingEvent> | null;
+    return !!x && x.status === event.status && x.description === event.description && x.occurredAt === event.occurredAt;
+  });
+}
+
+/**
  * Records a carrier event against the matching shipment and advances the kit
  * status when the milestone warrants it (outbound delivered / return moving).
+ * Status changes only ever move the kit forward: a late or repeated scan
+ * for a stage the kit has passed is shown on the timeline but changes
+ * nothing, so events arriving out of order cannot roll a kit back.
  */
 export async function applyTrackingEvent(
   admin: SupabaseClient,
   event: TrackingEvent
-): Promise<{ matched: boolean; error?: string }> {
+): Promise<{ matched: boolean; duplicate?: boolean; error?: string }> {
   // Tracking numbers are unique per shipment (enforced by the database), but
   // never use .single() here: a lookup error must be reported, not turned
   // into a silent "no match" that the carrier would never retry.
@@ -49,6 +66,7 @@ export async function applyTrackingEvent(
     return { matched: false, error: "ambiguous tracking number" };
   }
   const shipment = shipments[0];
+  if (isDuplicateEvent(shipment.events as unknown[], event)) return { matched: true, duplicate: true };
 
   const events = [...(shipment.events as unknown[]), event];
   const { error: updateError } = await admin
@@ -94,6 +112,11 @@ export async function applyTrackingEvent(
       detail: event.location,
       metadata: { trackingNumber: event.trackingNumber, status: event.status },
     });
+    // A parcel going wrong (returned to sender, failed, cancelled) needs a person.
+    const adminEmail = process.env.ADMIN_NOTIFICATION_EMAIL;
+    if (event.status === "exception" && adminEmail && kit) {
+      await sendEmail({ to: adminEmail, kitId: shipment.kit_id, kind: "trackingException", ...emails.trackingException(formatKitCode(kit.code), isOutbound ? "outbound" : "return", event.trackingNumber, event.description) });
+    }
     // The sample has reached the lab's door; the lab still confirms by scanning.
     const labEmail = process.env.LAB_NOTIFICATION_EMAIL;
     if (!isOutbound && event.status === "delivered" && !alreadyDelivered && labEmail && kit &&

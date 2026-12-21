@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Card, CardTitle, Button, inputClass } from "@/components/ui";
 import type { KitStatus } from "@/lib/status";
-import { closeKit, refreshTracking, reissueReturnPostage, simulateTracking, revertKitStage } from "../../actions";
+import { closeKit, refreshTracking, reregisterTracking, reissueReturnPostage, simulateTracking, revertKitStage } from "../../actions";
 
 export function KitAdminControls({
   kitId,
@@ -38,19 +38,37 @@ export function KitAdminControls({
         {trackship && (
           <div className="space-y-2">
             <p className="text-xs font-medium text-slate-500 uppercase tracking-wide">Tracking</p>
-            <Button
-              variant="secondary"
-              disabled={pending}
-              onClick={() =>
-                run(async () => {
-                  const result = await refreshTracking(kitId);
-                  if (result.ok) setMessage(result.message ?? "Refreshed");
-                  return result;
-                })
-              }
-            >
-              Refresh from TrackShip
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                disabled={pending}
+                onClick={() =>
+                  run(async () => {
+                    const result = await refreshTracking(kitId);
+                    if (result.ok) setMessage(result.message ?? "Refreshed");
+                    return result;
+                  })
+                }
+              >
+                Refresh from TrackShip
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={pending}
+                onClick={() =>
+                  run(async () => {
+                    const result = await reregisterTracking(kitId);
+                    if (result.ok) setMessage(result.message ?? "Registered");
+                    return result;
+                  })
+                }
+              >
+                Register with TrackShip again
+              </Button>
+            </div>
+            <p className="text-xs text-slate-500">
+              Use after a failed registration. The event it writes shows the plan and trackers left, so it also confirms the account is live.
+            </p>
           </div>
         )}
         {mockTracking && (
