@@ -38,7 +38,9 @@ tracking.
    renders the earlier shapes); the clinic case page shows every answer and
    any safety flags.
 4. **Transit** — With `TRACKING_PROVIDER=trackship`, both tracking numbers
-   are registered with TrackShip at dispatch (`src/lib/trackship.ts`) and
+   are registered with TrackShip at dispatch (`src/lib/trackship.ts`; status
+   mapping, ordering rules and the At Last returns notes are in
+   `docs/integrations/tracking-and-returns.md`) and
    its status webhooks land at `/api/webhooks/trackship`, authenticated by
    the API key TrackShip echoes in its `trackship-api-key` header (set the
    URL under "Connect a Store" > "Tracking API App"; the App Name there is

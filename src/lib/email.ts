@@ -267,6 +267,17 @@ export const emails = {
     ),
   }),
 
+  trackingException: (kitCode: string, direction: "outbound" | "return", trackingNumber: string, description: string) => ({
+    subject: `Tracking problem on kit ${kitCode} (${direction})`,
+    html: wrap(
+      "A parcel needs attention",
+      p(`The carrier reports a problem with the <strong>${direction}</strong> parcel for kit <strong>${kitCode}</strong> (tracking ${trackingNumber}):`) +
+        p(`<strong>${description}</strong>`) +
+        p(`The kit has not been moved. Check the tracking, contact the patient or the lab as needed, and reissue postage or close the kit from the admin kit page.`) +
+        button(`${APP_URL}/admin/kits`, "Open admin")
+    ),
+  }),
+
   labSpecimenDelivered: (kitCode: string) => ({
     subject: `Specimen ${kitCode} delivered to you`,
     html: wrap(

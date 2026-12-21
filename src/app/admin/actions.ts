@@ -336,18 +336,43 @@ export async function dispatchKit(input: {
  * didn't register.
  */
 async function registerTracking(admin: ReturnType<typeof createAdminClient>, kitId: string, kitCode: string, trackingNumbers: string[]) {
-  if (!trackshipEnabled()) return;
+  if (!trackshipEnabled()) return [];
+  const notes: string[] = [];
   for (const trackingNumber of trackingNumbers) {
     const result = await registerShipment({ trackingNumber, orderRef: formatKitCode(kitCode) });
+    const detail = result.ok
+      ? `TrackShip will post status updates for this parcel.${result.plan ? ` Plan ${result.plan}` : ""}${result.balance !== null ? `, ${result.balance} trackers left.` : ""}`
+      : result.error;
     await logKitEvent(admin, {
       kitId,
       type: "tracking",
       label: result.ok ? `Tracking registered: ${trackingNumber}` : `Tracking registration failed: ${trackingNumber}`,
-      detail: result.ok ? "TrackShip will post status updates for this parcel." : result.error,
+      detail,
       visibleToCustomer: false,
       metadata: { provider: "trackship", trackingNumber, ok: result.ok, raw: result.raw ?? null },
     });
+    notes.push(`${trackingNumber}: ${result.ok ? "registered" : result.error}`);
   }
+  return notes;
+}
+
+/**
+ * Registers a kit's parcels with TrackShip again, for shipments whose
+ * registration failed (an unpaid plan, a number entered before the account
+ * was ready). TrackShip treats an already-tracked number as a no-op, so
+ * pressing it twice costs nothing. Also the quickest check that the API
+ * key and plan are live: the event it writes carries the plan and balance.
+ */
+export async function reregisterTracking(kitId: string) {
+  await requireRole(["admin"]);
+  if (!trackshipEnabled()) return { error: "TrackShip is not the configured tracking provider" };
+  const admin = createAdminClient();
+  const { data: kit } = await admin.from("kits").select("code").eq("id", kitId).single();
+  const { data: shipments } = await admin.from("shipments").select("tracking_number").eq("kit_id", kitId);
+  if (!kit || !shipments?.length) return { error: "No shipments on this kit" };
+  const notes = await registerTracking(admin, kitId, kit.code, shipments.map((s) => s.tracking_number));
+  revalidatePath(`/admin/kits/${kitId}`);
+  return { ok: true, message: notes.join(" · ") };
 }
 
 /**

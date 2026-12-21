@@ -40,7 +40,9 @@ async function call(path: string, body: Record<string, unknown>): Promise<{ http
   return { http: res.status, raw };
 }
 
-export type RegisterResult = { ok: true; raw: unknown } | { ok: false; error: string; raw?: unknown };
+export type RegisterResult =
+  | { ok: true; raw: unknown; balance: string | null; plan: string | null }
+  | { ok: false; error: string; raw?: unknown };
 
 /**
  * Asks TrackShip to start tracking one parcel. Never throws.
@@ -49,6 +51,10 @@ export type RegisterResult = { ok: true; raw: unknown } | { ok: false; error: st
  * pending_trackship when accepted, but also 200 for insufficient_balance
  * and carrier_unsupported, so the message is checked, not just the code.
  * 400s carry plain-English messages (missing field), 401 unauthorized.
+ * TrackShip also rejects numbers that do not fit the carrier's format
+ * (status "error", status_msg invalid_tracking), so made-up test numbers
+ * never register. A success carries the account's remaining tracker
+ * balance and plan name, which the kit event records.
  */
 export async function registerShipment(input: {
   trackingNumber: string;
@@ -63,12 +69,12 @@ export async function registerShipment(input: {
       order_id: input.orderRef,
       destination_country: input.destinationCountry ?? "GB",
     });
-    const r = (raw ?? {}) as { status?: string; status_msg?: string; message?: string };
+    const r = (raw ?? {}) as { status?: string; status_msg?: string; message?: string; trackers_balance?: string | number; user_plan?: string };
     const msg = r.status_msg ?? r.message ?? `HTTP ${http}`;
     if (http !== 200 || r.status === "error" || msg === "insufficient_balance" || msg === "carrier_unsupported") {
       return { ok: false, error: msg, raw };
     }
-    return { ok: true, raw };
+    return { ok: true, raw, balance: r.trackers_balance == null ? null : String(r.trackers_balance), plan: r.user_plan ?? null };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -86,7 +92,14 @@ export async function getShipment(trackingNumber: string, provider = TRACKSHIP_P
   }
 }
 
-/** TrackShip's status vocabulary mapped onto ours; null means nothing to record yet. */
+/**
+ * TrackShip's status vocabulary mapped onto ours; null means nothing to
+ * record yet. unknown and pre_transit are what a freshly registered Royal
+ * Mail number reports before its first scan, so they are not events.
+ * available_for_pickup (parcel waiting at a Post Office after a missed
+ * delivery) is shown as a scan without moving the kit. return_to_sender,
+ * failure and cancelled become an exception, which alerts the admin.
+ */
 export const TRACKSHIP_STATUSES: Record<string, TrackingEvent["status"] | null> = {
   unknown: null,
   pre_transit: null,
