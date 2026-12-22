@@ -177,7 +177,8 @@ export async function loginViaUi(page: Page, email: string, next: string, signup
   await page.route((url) => url.host === SUPABASE_HOST, relay);
   await page.goto(`/login?next=${encodeURIComponent(next)}`);
   await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
+  // The button reads Continue with email, or Set up my account / Sign in when the page knows the kit.
+  await page.getByRole("button", { name: /^(Continue with email|Set up my account|Sign in)$/ }).click();
   if (signup) {
     // No account for that email: the same card asks for a name and date of birth.
     await expect(page.getByTestId("details-step")).toBeVisible();
