@@ -89,7 +89,9 @@ test("retail kit: scan to lab", async ({ browser, request }) => {
   await test.step("Buyer scans, creates an account, and the kit is claimed", async () => {
     await buyerPage.goto(`/k/${code}`);
     await expect(buyerPage).toHaveURL(/\/login\?next=/);
-    await expect(buyerPage.getByTestId("kit-hint")).toContainText("we'll set one up in a moment");
+    await expect(buyerPage.getByTestId("kit-hint")).toContainText("Set up your Utee account");
+    await expect(buyerPage.getByTestId("kit-hint")).toContainText(formatKitCode(code));
+    await expect(buyerPage.getByRole("link", { name: "I have a kit code" })).toHaveCount(0);
     await loginViaUi(buyerPage, buyerEmail, `/k/${code}`, { name: "Retail Buyer" });
     await expect(buyerPage).toHaveURL(`/triage/${code}`);
 

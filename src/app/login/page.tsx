@@ -6,6 +6,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button, inputClass, Logo } from "@/components/ui";
+import { formatKitCode } from "@/lib/kit-code";
 import { kitOrigin, prepareSignIn, type KitOrigin } from "./actions";
 
 /**
@@ -25,6 +26,7 @@ function safeNext(value: string | null): string {
  * their inbox invalid, and round it went. The pending sign-in now survives a
  * reload for as long as a code is worth trying.
  */
+const supportEmail = process.env.NEXT_PUBLIC_SUPPORT_EMAIL;
 const PENDING_KEY = "utee.login.pending";
 const PENDING_TTL_MS = 30 * 60 * 1000;
 // Supabase allows one email per address per minute; the countdown matches it.
@@ -82,6 +84,8 @@ function LoginForm() {
   // The email an online kit refused once; submitting it a second time goes on to create the account.
   const [onlineMismatch, setOnlineMismatch] = useState<string | null>(null);
   const [step, setStep] = useState<"email" | "details" | "code">(searchParams.get("mode") === "signup" ? "details" : "email");
+  // Whether this visit went through the details step, so the code step can say which step it is.
+  const [madeHere, setMadeHere] = useState(false);
   const [sentAt, setSentAt] = useState<number | null>(null);
   const [waitUntil, setWaitUntil] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -185,6 +189,7 @@ function LoginForm() {
           return;
         }
         // No account yet: the same card asks for the two details an account needs.
+        setMadeHere(true);
         setStep("details");
         return;
       }
@@ -304,13 +309,21 @@ function LoginForm() {
       <div className="bg-white rounded-card shadow-card p-6">
         {step === "email" && (
           <form onSubmit={continueWithEmail} className="space-y-4" noValidate>
-            {fromKit && kit && kit !== "unknown" && (
+            {fromKit && (
               <div data-testid="kit-hint">
-                <p className="text-[12px] font-semibold uppercase tracking-[.16em] text-maroon">Your Utee kit</p>
-                <p className="text-sm text-[#5a4a6e] mt-1 leading-relaxed">
+                <p className="text-[12px] font-semibold uppercase tracking-[.16em] text-maroon">
+                  {kitCode ? `Kit ${formatKitCode(kitCode)}` : "Your Utee kit"}
+                  {kit && kit !== "unknown" && <span className="font-normal normal-case tracking-normal text-[#6b5b80]"> · Step 1 of {kit === "retail" ? 3 : 2}</span>}
+                </p>
+                <h1 className="font-display text-2xl font-light text-midnight mt-1">
+                  {kit === "retail" ? "Set up your Utee account" : "Sign in to start your test"}
+                </h1>
+                <p className="text-sm text-[#5a4a6e] mt-1.5 leading-relaxed">
                   {kit === "online"
-                    ? "This kit was ordered online, so you already have an account. Sign in with the email on that order and we'll take you to the questionnaire."
-                    : "Enter your email. If you don't have a Utee account yet we'll set one up in a moment, and link this kit to it."}
+                    ? "This kit was ordered online, so an account already exists under the email on that order. Sign in with it and we'll take you to the symptom form."
+                    : kit === "retail"
+                      ? "This is where your account gets made. Enter your email and we'll create your Utee account and link this kit to it. Already have one? Use that email and we'll sign you in."
+                      : "Enter your email to sign in or set up your account, and we'll link this kit to it."}
                 </p>
               </div>
             )}
@@ -330,8 +343,8 @@ function LoginForm() {
                 className={`${field} ${emailBad ? "!border-rose-600 ring-2 ring-rose-100" : ""}`}
               />
               <p className="text-sm text-[#5a4a6e] mt-2.5 leading-relaxed">
-                {fromKit && kit !== "retail"
-                  ? "We'll email you a one-time code. No password. Use the email from your Utee order if you have one."
+                {fromKit
+                  ? `We'll email you an ${CODE_LENGTH}-digit code to confirm it's yours. No password.`
                   : "We'll email you a one-time code. No password, no account to create."}
               </p>
             </div>
@@ -344,22 +357,35 @@ function LoginForm() {
             )}
             {error && <p id="login-error" role="alert" className="text-sm text-rose-600">{error}</p>}
             <Button type="submit" disabled={busy} className="w-full">
-              {busy ? "One moment…" : "Continue with email"}
+              {busy ? "One moment…" : kit === "retail" ? "Set up my account" : kit === "online" ? "Sign in" : "Continue with email"}
             </Button>
-            <p className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
-              <Link href="/start" className="min-h-[44px] inline-flex items-center font-semibold text-maroon">I have a kit code</Link>
-              <Link href="/passport" className="min-h-[44px] inline-flex items-center font-semibold text-maroon">I&apos;m a clinician with a share code</Link>
-            </p>
+            {fromKit ? (
+              <div className="text-sm text-[#6b5b80] leading-relaxed space-y-1" data-testid="kit-footer">
+                <p>Utee staff and partners: sign in with your work email as usual.</p>
+                {supportEmail && (
+                  <p>Need help? <a href={`mailto:${supportEmail}`} className="font-semibold text-maroon">Contact Utee</a></p>
+                )}
+              </div>
+            ) : (
+              <p className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm">
+                <Link href="/start" className="min-h-[44px] inline-flex items-center font-semibold text-maroon">I have a kit code</Link>
+                <Link href="/passport" className="min-h-[44px] inline-flex items-center font-semibold text-maroon">I&apos;m a clinician with a share code</Link>
+              </p>
+            )}
           </form>
         )}
 
         {step === "details" && (
           <form onSubmit={createAccount} className="space-y-4" data-testid="details-step" noValidate>
             <div>
-              <p className="text-[12px] font-semibold uppercase tracking-[.16em] text-maroon">New to Utee</p>
-              <p className="text-sm text-[#5a4a6e] mt-1 leading-relaxed">
+              <p className="text-[12px] font-semibold uppercase tracking-[.16em] text-maroon">
+                New to Utee
+                {fromKit && <span className="font-normal normal-case tracking-normal text-[#6b5b80]"> · Step 2 of 3</span>}
+              </p>
+              {fromKit && <h1 className="font-display text-2xl font-light text-midnight mt-1">A couple of details</h1>}
+              <p className="text-sm text-[#5a4a6e] mt-1.5 leading-relaxed">
                 {fromKit
-                  ? "No account for that email yet. Tell us your name and date of birth and we'll link your kit to a new account."
+                  ? `No account for that email yet. Tell us your name and date of birth and we'll create your account and link kit ${kitCode ? formatKitCode(kitCode) : ""} to it.`
                   : "No account for that email yet. Tell us your name and date of birth and we'll set one up."}
               </p>
             </div>
@@ -377,7 +403,7 @@ function LoginForm() {
             </div>
             {error && <p id="login-error" role="alert" className="text-sm text-rose-600">{error}</p>}
             <Button type="submit" disabled={busy} className="w-full">
-              {busy ? "One moment…" : "Create account"}
+              {busy ? "One moment…" : fromKit ? "Create account and link kit" : "Create account"}
             </Button>
             <button type="button" onClick={changeEmail} className="block w-full min-h-[44px] text-sm font-semibold text-maroon">Use a different email</button>
           </form>
@@ -385,6 +411,12 @@ function LoginForm() {
 
         {step === "code" && (
           <form onSubmit={submitCode} className="space-y-4" data-testid="code-step">
+            {fromKit && (
+              <p className="text-[12px] font-semibold uppercase tracking-[.16em] text-maroon">
+                {madeHere ? "Last step" : "Welcome back"}
+                <span className="font-normal normal-case tracking-normal text-[#6b5b80]"> · Step {madeHere ? "3 of 3" : "2 of 2"}</span>
+              </p>
+            )}
             <div>
               <p id="login-code-label" className={label}>Enter the {CODE_LENGTH}-digit code</p>
               <div className="relative">
